@@ -1733,3 +1733,68 @@ func assertBigIntEqual(t *testing.T, name string, want, got *big.Int) {
 		t.Errorf("%s: want %v, got %v", name, want, got)
 	}
 }
+
+// TestMorphTxFeeLimitBound checks that a fee limit wider than 256 bits is
+// rejected when decoding and when validating, for every MorphTx version, and
+// that the largest 256-bit value is still accepted.
+func TestMorphTxFeeLimitBound(t *testing.T) {
+	to := common.HexToAddress("0x1234567890123456789012345678901234567890")
+	maxU256 := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
+	tooBig := new(big.Int).Lsh(big.NewInt(1), 256)
+
+	for _, version := range []uint8{MorphTxVersion0, MorphTxVersion1, MorphTxVersion2} {
+		for _, tc := range []struct {
+			name     string
+			feeLimit *big.Int
+			wantErr  error
+		}{
+			{"max-uint256", maxU256, nil},
+			{"2^256", tooBig, ErrMorphTxFeeLimitVeryHigh},
+		} {
+			t.Run("v"+string(rune('0'+version))+"/"+tc.name, func(t *testing.T) {
+				inner := &MorphTx{
+					ChainID:    big.NewInt(2818),
+					Nonce:      1,
+					GasTipCap:  big.NewInt(1),
+					GasFeeCap:  big.NewInt(2),
+					Gas:        21000,
+					To:         &to,
+					Value:      big.NewInt(0),
+					FeeTokenID: 1,
+					FeeLimit:   tc.feeLimit,
+					Version:    version,
+					V:          big.NewInt(0),
+					R:          big.NewInt(1),
+					S:          big.NewInt(1),
+				}
+				tx := NewTx(inner)
+				if err := tx.ValidateMorphTxVersion(); !errors.Is(err, tc.wantErr) {
+					t.Fatalf("ValidateMorphTxVersion error = %v, want %v", err, tc.wantErr)
+				}
+
+				// Typed transaction envelope, as received over RPC and p2p.
+				blob, err := tx.MarshalBinary()
+				if err != nil {
+					t.Fatalf("MarshalBinary: %v", err)
+				}
+				var decoded Transaction
+				if err := decoded.UnmarshalBinary(blob); !errors.Is(err, tc.wantErr) {
+					t.Fatalf("UnmarshalBinary error = %v, want %v", err, tc.wantErr)
+				}
+
+				// Direct rlp.Decoder path.
+				var payload bytes.Buffer
+				if err := inner.encode(&payload); err != nil {
+					t.Fatalf("encode: %v", err)
+				}
+				var direct MorphTx
+				if err := rlp.DecodeBytes(payload.Bytes(), &direct); !errors.Is(err, tc.wantErr) {
+					t.Fatalf("rlp.DecodeBytes error = %v, want %v", err, tc.wantErr)
+				}
+				if tc.wantErr == nil && direct.FeeLimit.Cmp(tc.feeLimit) != 0 {
+					t.Fatalf("fee limit = %v, want %v", direct.FeeLimit, tc.feeLimit)
+				}
+			})
+		}
+	}
+}

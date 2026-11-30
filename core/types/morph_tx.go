@@ -420,6 +420,9 @@ func setVersionedMorphTxFields(tx *MorphTx, chainID *big.Int, nonce uint64, gasT
 	tx.Value = value
 	tx.Data = data
 	tx.AccessList = accessList
+	if err := validateMorphTxFeeLimit(feeLimit); err != nil {
+		return err
+	}
 	tx.FeeTokenID = feeTokenID
 	tx.FeeLimit = feeLimit
 	// Convert []byte to *common.Reference
@@ -451,6 +454,9 @@ func decodeV0MorphTxRLP(tx *MorphTx, blob []byte) error {
 
 	if v0.FeeTokenID == 0 {
 		return errors.New("invalid fee token id, expected non-zero")
+	}
+	if err := validateMorphTxFeeLimit(v0.FeeLimit); err != nil {
+		return err
 	}
 
 	tx.ChainID = v0.ChainID

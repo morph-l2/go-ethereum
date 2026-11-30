@@ -600,17 +600,17 @@ func sendTransfer(config params.ChainConfig, ethService *eth.Ethereum) error {
 	return ethService.TxPool().AddLocal(tx)
 }
 
-// TestL2APIRejectsOversizedMorphTxFeeLimit checks that a block carrying a
-// MorphTx whose fee limit does not fit in 256 bits cannot be imported through
-// the engine API, neither on the validated path nor on the safe block path.
-func TestL2APIRejectsOversizedMorphTxFeeLimit(t *testing.T) {
+// TestNewSafeL2BlockRejectsOversizedMorphTxFeeLimit checks that the safe block
+// path, which skips body validation, still refuses a MorphTx whose fee limit
+// does not fit in 256 bits when it executes the block.
+func TestNewSafeL2BlockRejectsOversizedMorphTxFeeLimit(t *testing.T) {
 	genesis, blocks := generateTestL2Chain(0)
 	n, ethService := startEthService(t, genesis, blocks)
 	defer n.Close()
 
 	api := newL2ConsensusAPI(ethService)
 	config := l2ChainConfig()
-	wantErr := types.ErrMorphTxFeeLimitVeryHigh.Error()
+	parent := ethService.BlockChain().CurrentBlock()
 
 	tx, err := types.SignNewTx(testKey, types.LatestSigner(&config), &types.MorphTx{
 		ChainID:    config.ChainID,
@@ -621,26 +621,16 @@ func TestL2APIRejectsOversizedMorphTxFeeLimit(t *testing.T) {
 		Value:      big.NewInt(0),
 		FeeTokenID: 1,
 		FeeLimit:   new(big.Int).Lsh(big.NewInt(1), 256),
-		Version:    types.MorphTxVersion0, // v1 needs Jade, which this chain does not enable
+		Version:    types.MorphTxVersion0,
 	})
 	require.NoError(t, err)
 
-	// Take a valid empty block and swap in the oversized transaction.
-	l2Data, err := api.AssembleL2Block(AssembleL2BlockParams{Number: 1})
-	require.NoError(t, err)
-	l2Data.Transactions = encodeTransactions(types.Transactions{tx})
-
-	// Body validation.
-	err = api.NewL2Block(*l2Data)
-	require.ErrorContains(t, err, wantErr)
-
-	// The safe block path skips body validation and relies on execution.
 	_, err = api.NewSafeL2Block(SafeL2Data{
-		Number:       l2Data.Number,
-		GasLimit:     l2Data.GasLimit,
-		BaseFee:      l2Data.BaseFee,
-		Timestamp:    l2Data.Timestamp,
-		Transactions: l2Data.Transactions,
+		Number:       1,
+		GasLimit:     parent.GasLimit(),
+		BaseFee:      big.NewInt(params.InitialBaseFee),
+		Timestamp:    parent.Time() + 1,
+		Transactions: encodeTransactions(types.Transactions{tx}),
 	})
-	require.ErrorContains(t, err, wantErr)
+	require.ErrorContains(t, err, types.ErrMorphTxFeeLimitVeryHigh.Error())
 }

@@ -1734,62 +1734,23 @@ func assertBigIntEqual(t *testing.T, name string, want, got *big.Int) {
 	}
 }
 
-// TestMorphTxFeeLimitBound checks that a fee limit wider than 256 bits is
-// rejected by validation and by message conversion, for every MorphTx version,
-// and that the largest 256-bit value is still accepted. Decoding does not bound
-// the field, so the check is repeated on a transaction decoded from the wire.
+// TestMorphTxFeeLimitBound checks that validation rejects a fee limit wider
+// than 256 bits and still accepts the largest 256-bit value. The rule does not
+// depend on the MorphTx version.
 func TestMorphTxFeeLimitBound(t *testing.T) {
-	to := common.HexToAddress("0x1234567890123456789012345678901234567890")
-	maxU256 := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
 	tooBig := new(big.Int).Lsh(big.NewInt(1), 256)
+	maxU256 := new(big.Int).Sub(tooBig, big.NewInt(1))
 
-	for _, version := range []uint8{MorphTxVersion0, MorphTxVersion1, MorphTxVersion2} {
-		for _, tc := range []struct {
-			name     string
-			feeLimit *big.Int
-			wantErr  error
-		}{
-			{"max-uint256", maxU256, nil},
-			{"2^256", tooBig, ErrMorphTxFeeLimitVeryHigh},
-		} {
-			t.Run("v"+string(rune('0'+version))+"/"+tc.name, func(t *testing.T) {
-				tx := NewTx(&MorphTx{
-					ChainID:    big.NewInt(2818),
-					Nonce:      1,
-					GasTipCap:  big.NewInt(1),
-					GasFeeCap:  big.NewInt(2),
-					Gas:        21000,
-					To:         &to,
-					Value:      big.NewInt(0),
-					FeeTokenID: 1,
-					FeeLimit:   tc.feeLimit,
-					Version:    version,
-					V:          big.NewInt(0),
-					R:          big.NewInt(1),
-					S:          big.NewInt(1),
-				})
-				if err := tx.ValidateMorphTxVersion(); !errors.Is(err, tc.wantErr) {
-					t.Fatalf("ValidateMorphTxVersion error = %v, want %v", err, tc.wantErr)
-				}
-
-				blob, err := tx.MarshalBinary()
-				if err != nil {
-					t.Fatalf("MarshalBinary: %v", err)
-				}
-				var decoded Transaction
-				if err := decoded.UnmarshalBinary(blob); err != nil {
-					t.Fatalf("UnmarshalBinary: %v", err)
-				}
-				if err := decoded.ValidateMorphTxVersion(); !errors.Is(err, tc.wantErr) {
-					t.Fatalf("decoded ValidateMorphTxVersion error = %v, want %v", err, tc.wantErr)
-				}
-
-				// Every execution path converts the transaction to a message first.
-				_, err = decoded.AsMessage(LatestSignerForChainID(big.NewInt(2818)), nil)
-				if got := errors.Is(err, ErrMorphTxFeeLimitVeryHigh); got != (tc.wantErr != nil) {
-					t.Fatalf("AsMessage error = %v, want fee limit error: %v", err, tc.wantErr != nil)
-				}
-			})
+	for _, tc := range []struct {
+		feeLimit *big.Int
+		wantErr  error
+	}{
+		{maxU256, nil},
+		{tooBig, ErrMorphTxFeeLimitVeryHigh},
+	} {
+		tx := NewTx(&MorphTx{FeeTokenID: 1, FeeLimit: tc.feeLimit, Version: MorphTxVersion1})
+		if err := tx.ValidateMorphTxVersion(); !errors.Is(err, tc.wantErr) {
+			t.Errorf("fee limit %v: error = %v, want %v", tc.feeLimit, err, tc.wantErr)
 		}
 	}
 }

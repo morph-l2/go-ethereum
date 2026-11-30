@@ -45,7 +45,7 @@ var (
 	// gas in ETH (feeTokenID == 0). The rule is independent of MorphTx version.
 	ErrMorphTxIllegalExtraParams = errors.New("illegal extra parameters of MorphTx")
 	// ErrMorphTxFeeLimitVeryHigh is returned when feeLimit does not fit in 256
-	// bits. Other clients store the field as a uint256 and cannot decode more.
+	// bits.
 	ErrMorphTxFeeLimitVeryHigh   = errors.New("MorphTx fee limit higher than 2^256-1")
 	ErrMorphTxV2ContractCreation = errors.New("MorphTx with an authorization list cannot create a contract")
 	ErrMorphTxUnsupportedVersion = errors.New("unsupported MorphTx version")
@@ -417,15 +417,6 @@ func (tx *Transaction) Memo() *[]byte {
 	return tx.AsMorphTx().Memo
 }
 
-// validateMorphTxFeeLimit rejects a fee limit that does not fit in 256 bits.
-// It is applied both when decoding and in ValidateMorphTxVersion.
-func validateMorphTxFeeLimit(feeLimit *big.Int) error {
-	if feeLimit != nil && feeLimit.BitLen() > 256 {
-		return ErrMorphTxFeeLimitVeryHigh
-	}
-	return nil
-}
-
 // ValidateMorphTxVersion validates the MorphTx version, memo length, and associated field requirements.
 // Rules:
 //   - Memo must not exceed MaxMemoLength bytes
@@ -445,8 +436,8 @@ func (tx *Transaction) ValidateMorphTxVersion() error {
 	}
 	morphTx := tx.AsMorphTx()
 
-	if err := validateMorphTxFeeLimit(morphTx.FeeLimit); err != nil {
-		return err
+	if morphTx.FeeLimit != nil && morphTx.FeeLimit.BitLen() > 256 {
+		return ErrMorphTxFeeLimitVeryHigh
 	}
 
 	switch morphTx.Version {

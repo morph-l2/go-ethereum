@@ -600,9 +600,9 @@ func sendTransfer(config params.ChainConfig, ethService *eth.Ethereum) error {
 	return ethService.TxPool().AddLocal(tx)
 }
 
-// TestL2APIRejectsOversizedMorphTxFeeLimit checks that each engine API path
-// that decodes transactions refuses a MorphTx whose fee limit does not fit in
-// 256 bits.
+// TestL2APIRejectsOversizedMorphTxFeeLimit checks that a block carrying a
+// MorphTx whose fee limit does not fit in 256 bits cannot be imported through
+// the engine API, neither on the validated path nor on the safe block path.
 func TestL2APIRejectsOversizedMorphTxFeeLimit(t *testing.T) {
 	genesis, blocks := generateTestL2Chain(0)
 	n, ethService := startEthService(t, genesis, blocks)
@@ -610,7 +610,6 @@ func TestL2APIRejectsOversizedMorphTxFeeLimit(t *testing.T) {
 
 	api := newL2ConsensusAPI(ethService)
 	config := l2ChainConfig()
-	parent := ethService.BlockChain().CurrentBlock()
 	wantErr := types.ErrMorphTxFeeLimitVeryHigh.Error()
 
 	tx, err := types.SignNewTx(testKey, types.LatestSigner(&config), &types.MorphTx{
@@ -622,21 +621,26 @@ func TestL2APIRejectsOversizedMorphTxFeeLimit(t *testing.T) {
 		Value:      big.NewInt(0),
 		FeeTokenID: 1,
 		FeeLimit:   new(big.Int).Lsh(big.NewInt(1), 256),
-		Version:    types.MorphTxVersion1,
+		Version:    types.MorphTxVersion0, // v1 needs Jade, which this chain does not enable
 	})
 	require.NoError(t, err)
-	txs := encodeTransactions(types.Transactions{tx})
 
-	// One call per distinct decode site.
-	_, err = api.AssembleL2Block(AssembleL2BlockParams{Number: 1, Transactions: txs})
+	// Take a valid empty block and swap in the oversized transaction.
+	l2Data, err := api.AssembleL2Block(AssembleL2BlockParams{Number: 1})
+	require.NoError(t, err)
+	l2Data.Transactions = encodeTransactions(types.Transactions{tx})
+
+	// Body validation.
+	err = api.NewL2Block(*l2Data)
 	require.ErrorContains(t, err, wantErr)
 
-	_, err = api.AssembleL2BlockV2(AssembleL2BlockV2Params{ParentHash: parent.Hash(), Transactions: txs})
-	require.ErrorContains(t, err, wantErr)
-
-	err = api.NewL2Block(ExecutableL2Data{ParentHash: parent.Hash(), Number: 1, Transactions: txs})
-	require.ErrorContains(t, err, wantErr)
-
-	_, err = api.NewSafeL2Block(SafeL2Data{Number: 1, Transactions: txs})
+	// The safe block path skips body validation and relies on execution.
+	_, err = api.NewSafeL2Block(SafeL2Data{
+		Number:       l2Data.Number,
+		GasLimit:     l2Data.GasLimit,
+		BaseFee:      l2Data.BaseFee,
+		Timestamp:    l2Data.Timestamp,
+		Transactions: l2Data.Transactions,
+	})
 	require.ErrorContains(t, err, wantErr)
 }

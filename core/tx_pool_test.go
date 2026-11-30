@@ -3326,3 +3326,27 @@ func TestMorphTxV2CeladonForkGating(t *testing.T) {
 		}
 	})
 }
+
+// TestMorphTxFeeLimitBoundRejection checks that the pool refuses a MorphTx whose
+// fee limit does not fit in 256 bits.
+func TestMorphTxFeeLimitBoundRejection(t *testing.T) {
+	t.Parallel()
+
+	pool, key := setupTxPoolWithConfig(morphTxConfig)
+	defer pool.Stop()
+
+	tx, _ := types.SignNewTx(key, types.LatestSignerForChainID(params.TestChainConfig.ChainID), &types.MorphTx{
+		ChainID:    params.TestChainConfig.ChainID,
+		GasTipCap:  big.NewInt(1),
+		GasFeeCap:  big.NewInt(10),
+		Gas:        100000,
+		To:         &common.Address{},
+		Value:      big.NewInt(100),
+		FeeTokenID: 1,
+		FeeLimit:   new(big.Int).Lsh(big.NewInt(1), 256),
+		Version:    types.MorphTxVersion1,
+	})
+	if err := pool.AddRemote(tx); !errors.Is(err, types.ErrMorphTxFeeLimitVeryHigh) {
+		t.Fatalf("AddRemote error = %v, want %v", err, types.ErrMorphTxFeeLimitVeryHigh)
+	}
+}

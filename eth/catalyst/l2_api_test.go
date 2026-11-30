@@ -599,3 +599,44 @@ func sendTransfer(config params.ChainConfig, ethService *eth.Ethereum) error {
 	testNonce++
 	return ethService.TxPool().AddLocal(tx)
 }
+
+// TestL2APIRejectsOversizedMorphTxFeeLimit checks that each engine API path
+// that decodes transactions refuses a MorphTx whose fee limit does not fit in
+// 256 bits.
+func TestL2APIRejectsOversizedMorphTxFeeLimit(t *testing.T) {
+	genesis, blocks := generateTestL2Chain(0)
+	n, ethService := startEthService(t, genesis, blocks)
+	defer n.Close()
+
+	api := newL2ConsensusAPI(ethService)
+	config := l2ChainConfig()
+	parent := ethService.BlockChain().CurrentBlock()
+	wantErr := types.ErrMorphTxFeeLimitVeryHigh.Error()
+
+	tx, err := types.SignNewTx(testKey, types.LatestSigner(&config), &types.MorphTx{
+		ChainID:    config.ChainID,
+		GasTipCap:  big.NewInt(1),
+		GasFeeCap:  big.NewInt(params.InitialBaseFee * 2),
+		Gas:        params.TxGas,
+		To:         &common.Address{0x01},
+		Value:      big.NewInt(0),
+		FeeTokenID: 1,
+		FeeLimit:   new(big.Int).Lsh(big.NewInt(1), 256),
+		Version:    types.MorphTxVersion1,
+	})
+	require.NoError(t, err)
+	txs := encodeTransactions(types.Transactions{tx})
+
+	// One call per distinct decode site.
+	_, err = api.AssembleL2Block(AssembleL2BlockParams{Number: 1, Transactions: txs})
+	require.ErrorContains(t, err, wantErr)
+
+	_, err = api.AssembleL2BlockV2(AssembleL2BlockV2Params{ParentHash: parent.Hash(), Transactions: txs})
+	require.ErrorContains(t, err, wantErr)
+
+	err = api.NewL2Block(ExecutableL2Data{ParentHash: parent.Hash(), Number: 1, Transactions: txs})
+	require.ErrorContains(t, err, wantErr)
+
+	_, err = api.NewSafeL2Block(SafeL2Data{Number: 1, Transactions: txs})
+	require.ErrorContains(t, err, wantErr)
+}

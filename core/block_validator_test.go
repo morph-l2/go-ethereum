@@ -17,15 +17,20 @@
 package core
 
 import (
+	"errors"
+	"math/big"
 	"runtime"
 	"testing"
 	"time"
 
+	"github.com/morph-l2/go-ethereum/common"
 	"github.com/morph-l2/go-ethereum/consensus/ethash"
 	"github.com/morph-l2/go-ethereum/core/rawdb"
 	"github.com/morph-l2/go-ethereum/core/types"
 	"github.com/morph-l2/go-ethereum/core/vm"
+	"github.com/morph-l2/go-ethereum/crypto"
 	"github.com/morph-l2/go-ethereum/params"
+	"github.com/morph-l2/go-ethereum/trie"
 )
 
 // Tests that simple header verification works, for both good and bad blocks.
@@ -327,4 +332,49 @@ func TestStateRootValidationXOR(t *testing.T) {
 
 func uint64Ptr(v uint64) *uint64 {
 	return &v
+}
+
+// TestInsertChainRejectsOversizedMorphTxFeeLimit checks that a block carrying a
+// MorphTx whose fee limit does not fit in 256 bits is rejected on import. The
+// block is assembled by hand because the block generator refuses such a tx.
+func TestInsertChainRejectsOversizedMorphTxFeeLimit(t *testing.T) {
+	config := *params.TestChainConfig
+	config.EmeraldTime = new(uint64)
+	config.JadeForkTime = new(uint64)
+
+	var (
+		db      = rawdb.NewMemoryDatabase()
+		key, _  = crypto.GenerateKey()
+		genesis = (&Genesis{Config: &config}).MustCommit(db)
+	)
+	blocks, _ := GenerateChain(&config, genesis, ethash.NewFaker(), db, 1, nil)
+
+	tx, err := types.SignNewTx(key, types.LatestSigner(&config), &types.MorphTx{
+		ChainID:    config.ChainID,
+		GasTipCap:  big.NewInt(1),
+		GasFeeCap:  big.NewInt(params.InitialBaseFee * 2),
+		Gas:        params.TxGas,
+		To:         &common.Address{0x01},
+		Value:      big.NewInt(0),
+		FeeTokenID: 1,
+		FeeLimit:   new(big.Int).Lsh(big.NewInt(1), 256),
+		Version:    types.MorphTxVersion1,
+	})
+	if err != nil {
+		t.Fatalf("failed to sign tx: %v", err)
+	}
+	txs := types.Transactions{tx}
+	header := blocks[0].Header()
+	header.TxHash = types.DeriveSha(txs, trie.NewStackTrie(nil))
+	block := types.NewBlockWithHeader(header).WithBody(txs, nil)
+
+	chain, err := NewBlockChain(db, nil, &config, ethash.NewFaker(), vm.Config{}, nil, nil)
+	if err != nil {
+		t.Fatalf("failed to create chain: %v", err)
+	}
+	defer chain.Stop()
+
+	if _, err := chain.InsertChain(types.Blocks{block}); !errors.Is(err, types.ErrMorphTxFeeLimitVeryHigh) {
+		t.Fatalf("InsertChain error = %v, want %v", err, types.ErrMorphTxFeeLimitVeryHigh)
+	}
 }

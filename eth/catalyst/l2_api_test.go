@@ -599,3 +599,38 @@ func sendTransfer(config params.ChainConfig, ethService *eth.Ethereum) error {
 	testNonce++
 	return ethService.TxPool().AddLocal(tx)
 }
+
+// TestNewSafeL2BlockRejectsOversizedMorphTxFeeLimit checks that the safe block
+// path, which skips body validation, still refuses a MorphTx whose fee limit
+// does not fit in 256 bits when it executes the block.
+func TestNewSafeL2BlockRejectsOversizedMorphTxFeeLimit(t *testing.T) {
+	genesis, blocks := generateTestL2Chain(0)
+	n, ethService := startEthService(t, genesis, blocks)
+	defer n.Close()
+
+	api := newL2ConsensusAPI(ethService)
+	config := l2ChainConfig()
+	parent := ethService.BlockChain().CurrentBlock()
+
+	tx, err := types.SignNewTx(testKey, types.LatestSigner(&config), &types.MorphTx{
+		ChainID:    config.ChainID,
+		GasTipCap:  big.NewInt(1),
+		GasFeeCap:  big.NewInt(params.InitialBaseFee * 2),
+		Gas:        params.TxGas,
+		To:         &common.Address{0x01},
+		Value:      big.NewInt(0),
+		FeeTokenID: 1,
+		FeeLimit:   new(big.Int).Lsh(big.NewInt(1), 256),
+		Version:    types.MorphTxVersion0,
+	})
+	require.NoError(t, err)
+
+	_, err = api.NewSafeL2Block(SafeL2Data{
+		Number:       1,
+		GasLimit:     parent.GasLimit(),
+		BaseFee:      big.NewInt(params.InitialBaseFee),
+		Timestamp:    parent.Time() + 1,
+		Transactions: encodeTransactions(types.Transactions{tx}),
+	})
+	require.ErrorContains(t, err, types.ErrMorphTxFeeLimitVeryHigh.Error())
+}

@@ -44,6 +44,9 @@ var (
 	// ErrMorphTxIllegalExtraParams is returned when feeLimit is set while paying
 	// gas in ETH (feeTokenID == 0). The rule is independent of MorphTx version.
 	ErrMorphTxIllegalExtraParams = errors.New("illegal extra parameters of MorphTx")
+	// ErrMorphTxFeeLimitVeryHigh is returned when feeLimit does not fit in 256
+	// bits.
+	ErrMorphTxFeeLimitVeryHigh   = errors.New("MorphTx fee limit higher than 2^256-1")
 	ErrMorphTxV2ContractCreation = errors.New("MorphTx with an authorization list cannot create a contract")
 	ErrMorphTxUnsupportedVersion = errors.New("unsupported MorphTx version")
 	ErrMorphTxV1NotYetActive     = errors.New("MorphTx version 1 is not yet active (jade fork not reached)")
@@ -417,6 +420,7 @@ func (tx *Transaction) Memo() *[]byte {
 // ValidateMorphTxVersion validates the MorphTx version, memo length, and associated field requirements.
 // Rules:
 //   - Memo must not exceed MaxMemoLength bytes
+//   - FeeLimit must fit in 256 bits
 //   - Version 0 (legacy format): FeeTokenID must be > 0, Reference and Memo must not be set
 //   - Version 1 (with Reference/Memo): FeeTokenID, Reference, Memo are all optional;
 //     if FeeTokenID is 0, FeeLimit must not be set
@@ -431,6 +435,10 @@ func (tx *Transaction) ValidateMorphTxVersion() error {
 		return nil
 	}
 	morphTx := tx.AsMorphTx()
+
+	if morphTx.FeeLimit != nil && morphTx.FeeLimit.BitLen() > 256 {
+		return ErrMorphTxFeeLimitVeryHigh
+	}
 
 	switch morphTx.Version {
 	case MorphTxVersion0:

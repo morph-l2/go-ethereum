@@ -1733,3 +1733,24 @@ func assertBigIntEqual(t *testing.T, name string, want, got *big.Int) {
 		t.Errorf("%s: want %v, got %v", name, want, got)
 	}
 }
+
+// TestMorphTxFeeLimitBound checks that validation rejects a fee limit wider
+// than 256 bits and still accepts the largest 256-bit value. The rule does not
+// depend on the MorphTx version.
+func TestMorphTxFeeLimitBound(t *testing.T) {
+	tooBig := new(big.Int).Lsh(big.NewInt(1), 256)
+	maxU256 := new(big.Int).Sub(tooBig, big.NewInt(1))
+
+	for _, tc := range []struct {
+		feeLimit *big.Int
+		wantErr  error
+	}{
+		{maxU256, nil},
+		{tooBig, ErrMorphTxFeeLimitVeryHigh},
+	} {
+		tx := NewTx(&MorphTx{FeeTokenID: 1, FeeLimit: tc.feeLimit, Version: MorphTxVersion1})
+		if err := tx.ValidateMorphTxVersion(); !errors.Is(err, tc.wantErr) {
+			t.Errorf("fee limit %v: error = %v, want %v", tc.feeLimit, err, tc.wantErr)
+		}
+	}
+}

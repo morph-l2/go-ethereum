@@ -111,6 +111,14 @@ type Header struct {
 
 	// RequestsHash was added by EIP-7685 and is ignored in legacy headers.
 	RequestsHash *common.Hash `json:"requestsHash" rlp:"optional"`
+
+	// BlockAccessListHash was added by EIP-7928 and is ignored in legacy headers.
+	// Included so that Amsterdam L1 headers hash correctly.
+	BlockAccessListHash *common.Hash `json:"blockAccessListHash" rlp:"optional"`
+
+	// SlotNumber was added by EIP-7843 and is ignored in legacy headers.
+	// Included so that Amsterdam L1 headers hash correctly.
+	SlotNumber *uint64 `json:"slotNumber" rlp:"optional"`
 }
 
 // field type overrides for gencodec
@@ -126,6 +134,7 @@ type headerMarshaling struct {
 	Hash           common.Hash `json:"hash"` // adds call to Hash() in MarshalJSON
 	BlobGasUsed    *hexutil.Uint64
 	ExcessBlobGas  *hexutil.Uint64
+	SlotNumber     *hexutil.Uint64
 }
 
 // Hash returns the block hash of the header, which is simply the keccak256 hash of its
@@ -155,6 +164,9 @@ func (h *Header) Hash() common.Hash {
 		ExcessBlobGas    *uint64      `rlp:"optional"`
 		ParentBeaconRoot *common.Hash ` rlp:"optional"`
 		RequestsHash     *common.Hash `rlp:"optional"`
+
+		BlockAccessListHash *common.Hash `rlp:"optional"`
+		SlotNumber          *uint64      `rlp:"optional"`
 	}
 	h2 := &headerHashing{
 		ParentHash:       h.ParentHash,
@@ -178,6 +190,9 @@ func (h *Header) Hash() common.Hash {
 		ExcessBlobGas:    h.ExcessBlobGas,
 		ParentBeaconRoot: h.ParentBeaconRoot,
 		RequestsHash:     h.RequestsHash,
+
+		BlockAccessListHash: h.BlockAccessListHash,
+		SlotNumber:          h.SlotNumber,
 	}
 	return rlpHash(h2)
 }
@@ -322,6 +337,34 @@ func CopyHeader(h *Header) *Header {
 	if len(h.Extra) > 0 {
 		cpy.Extra = make([]byte, len(h.Extra))
 		copy(cpy.Extra, h.Extra)
+	}
+	if h.WithdrawalsHash != nil {
+		cpy.WithdrawalsHash = new(common.Hash)
+		*cpy.WithdrawalsHash = *h.WithdrawalsHash
+	}
+	if h.ExcessBlobGas != nil {
+		cpy.ExcessBlobGas = new(uint64)
+		*cpy.ExcessBlobGas = *h.ExcessBlobGas
+	}
+	if h.BlobGasUsed != nil {
+		cpy.BlobGasUsed = new(uint64)
+		*cpy.BlobGasUsed = *h.BlobGasUsed
+	}
+	if h.ParentBeaconRoot != nil {
+		cpy.ParentBeaconRoot = new(common.Hash)
+		*cpy.ParentBeaconRoot = *h.ParentBeaconRoot
+	}
+	if h.RequestsHash != nil {
+		cpy.RequestsHash = new(common.Hash)
+		*cpy.RequestsHash = *h.RequestsHash
+	}
+	if h.BlockAccessListHash != nil {
+		cpy.BlockAccessListHash = new(common.Hash)
+		*cpy.BlockAccessListHash = *h.BlockAccessListHash
+	}
+	if h.SlotNumber != nil {
+		cpy.SlotNumber = new(uint64)
+		*cpy.SlotNumber = *h.SlotNumber
 	}
 	return &cpy
 }

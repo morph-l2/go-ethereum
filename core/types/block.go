@@ -111,6 +111,14 @@ type Header struct {
 
 	// RequestsHash was added by EIP-7685 and is ignored in legacy headers.
 	RequestsHash *common.Hash `json:"requestsHash" rlp:"optional"`
+
+	// BlockAccessListHash was added by EIP-7928 and is ignored in legacy headers.
+	// Included so that Amsterdam L1 headers hash correctly.
+	BlockAccessListHash *common.Hash `json:"blockAccessListHash" rlp:"optional"`
+
+	// SlotNumber was added by EIP-7843 and is ignored in legacy headers.
+	// Included so that Amsterdam L1 headers hash correctly.
+	SlotNumber *uint64 `json:"slotNumber" rlp:"optional"`
 }
 
 // field type overrides for gencodec
@@ -126,6 +134,7 @@ type headerMarshaling struct {
 	Hash           common.Hash `json:"hash"` // adds call to Hash() in MarshalJSON
 	BlobGasUsed    *hexutil.Uint64
 	ExcessBlobGas  *hexutil.Uint64
+	SlotNumber     *hexutil.Uint64
 }
 
 // Hash returns the block hash of the header, which is simply the keccak256 hash of its
@@ -155,6 +164,9 @@ func (h *Header) Hash() common.Hash {
 		ExcessBlobGas    *uint64      `rlp:"optional"`
 		ParentBeaconRoot *common.Hash ` rlp:"optional"`
 		RequestsHash     *common.Hash `rlp:"optional"`
+
+		BlockAccessListHash *common.Hash `rlp:"optional"`
+		SlotNumber          *uint64      `rlp:"optional"`
 	}
 	h2 := &headerHashing{
 		ParentHash:       h.ParentHash,
@@ -178,6 +190,9 @@ func (h *Header) Hash() common.Hash {
 		ExcessBlobGas:    h.ExcessBlobGas,
 		ParentBeaconRoot: h.ParentBeaconRoot,
 		RequestsHash:     h.RequestsHash,
+
+		BlockAccessListHash: h.BlockAccessListHash,
+		SlotNumber:          h.SlotNumber,
 	}
 	return rlpHash(h2)
 }

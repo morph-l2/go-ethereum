@@ -62,4 +62,12 @@ func TestAmsterdamHeaderHash(t *testing.T) {
 	if got := dec.Hash(); got != want {
 		t.Fatalf("hash mismatch after RLP round trip: got %s, want %s", got, want)
 	}
+
+	// CopyHeader does not share the fields with the original.
+	cpy := CopyHeader(&h)
+	*cpy.BlockAccessListHash = common.Hash{}
+	*cpy.SlotNumber = 0
+	if got := h.Hash(); got != want {
+		t.Fatalf("modifying a copy changed the original: got %s, want %s", got, want)
+	}
 }
